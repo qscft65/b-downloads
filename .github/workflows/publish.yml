@@ -12,7 +12,7 @@ permissions:
 jobs:
   mac:
     if: startsWith(github.ref_name, 'upload/kline-v')
-    runs-on: macos-latest
+    runs-on: macos-15-intel # Apple 晶片的主機常排不到，.app 兩種晶片都能用
     steps:
       - uses: actions/checkout@v4
       - name: 做成 dmg
