@@ -15,6 +15,21 @@ jobs:
     runs-on: macos-15-intel # Apple 晶片的主機常排不到，.app 兩種晶片都能用
     steps:
       - uses: actions/checkout@v4
+      - name: 簽章
+        run: |
+          set -euo pipefail
+          mkdir dmg out
+          tar -xzf mac-app.tar.gz -C dmg
+          codesign --force --deep --sign - dmg/*.app 2>&1 | tee out.log || { echo "::error::$(tail -n 5 out.log | tr '\n' ' ')"; exit 1; }
+          codesign --verify --deep --strict dmg/*.app
+      - name: 試開
+        run: |
+          set -euo pipefail
+          dmg/*.app/Contents/MacOS/* > run.log 2>&1 &
+          pid=$!
+          sleep 20
+          kill -0 "$pid" || { echo "::error::$(tail -n 15 run.log | tr '\n' ' ')"; exit 1; }
+          kill "$pid"
       - name: 做成 dmg
         env:
           BRANCH: ${{ github.ref_name }}
@@ -22,17 +37,8 @@ jobs:
           set -euo pipefail
           version="${BRANCH#upload/kline-v}"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          mkdir dmg out
-          tar -xzf mac-app.tar.gz -C dmg
-          app="$(ls -d dmg/*.app)"
-          codesign --force --deep --sign - "$app"
-          codesign --verify --deep --strict "$app"
-          open "$app"
-          sleep 20
-          pgrep -fl "Contents/MacOS/"  | grep -F "$(basename "$app" .app)"
-          pkill -f "$(basename "$app")/Contents/MacOS/" || true
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "$(basename "$app" .app)" -srcfolder dmg -format UDZO -ov "out/b-kline-$version.dmg"
+          hdiutil create -volname "B自動化K線" -srcfolder dmg -format UDZO -ov "out/b-kline-$version.dmg" 2>&1 | tee out.log || { echo "::error::$(tail -n 5 out.log | tr '\n' ' ')"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: mac
