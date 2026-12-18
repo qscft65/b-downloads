@@ -54,6 +54,22 @@ jobs:
         if: needs.mac.result == 'success'
         with:
           name: mac
+      - name: 補上 deb 的執行權限並試裝試開
+        if: startsWith(github.ref_name, 'upload/kline-v')
+        run: |
+          set -euo pipefail
+          sha256sum -c SHA256SUMS.txt
+          deb="$(ls b-kline_*_amd64.deb)"
+          dpkg-deb -R "$deb" pkg # 在 Windows 打包的 deb，主程式沒有執行權限
+          chmod 755 pkg/opt/b-kline/b-kline
+          dpkg-deb --root-owner-group -Zgzip -b pkg "$deb"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb "./$deb" > apt.log 2>&1 || { echo "::error::$(tail -n 5 apt.log | tr '\n' ' ')"; exit 1; }
+          xvfb-run -a /opt/b-kline/b-kline > run.log 2>&1 &
+          sleep 20
+          pgrep -x b-kline || { echo "::error::$(tail -n 15 run.log | tr '\n' ' ')"; exit 1; }
+          pkill -x b-kline
+          sha256sum b-kline-setup-*.exe "$deb" > SHA256SUMS.txt
       - name: 核對並發佈
         env:
           GH_TOKEN: ${{ github.token }}
