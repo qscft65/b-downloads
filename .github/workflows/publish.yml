@@ -38,7 +38,7 @@ jobs:
           version="${BRANCH#upload/kline-v}"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "B自動化K線" -srcfolder dmg -format UDZO -ov "out/b-kline-$version.dmg" 2>&1 | tee out.log || { echo "::error::$(tail -n 5 out.log | tr '\n' ' ')"; exit 1; }
+          hdiutil create -volname "B自動化K線" -srcfolder dmg -size 200m -fs HFS+ -format UDZO -ov "out/b-kline-$version.dmg" 2>&1 | tee out.log || { echo "::error::$(tail -n 5 out.log | tr '\n' ' ')"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: mac
