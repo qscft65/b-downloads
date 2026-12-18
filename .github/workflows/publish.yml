@@ -1,4 +1,5 @@
 # 推上 upload/<版本標籤> 分支（安裝檔、NOTES.md、SHA256SUMS.txt）就會發佈成一個版本，之後刪掉該分支。
+# 分支裡若有 mac-app.tar.gz（編譯好的 .app），會先在 Mac 上簽章並做成 .dmg 一起發佈。
 name: 發佈安裝檔
 
 on:
@@ -9,10 +10,44 @@ permissions:
   contents: write
 
 jobs:
+  mac:
+    if: startsWith(github.ref_name, 'upload/kline-v')
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 做成 dmg
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${BRANCH#upload/kline-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir dmg out
+          tar -xzf mac-app.tar.gz -C dmg
+          app="$(ls -d dmg/*.app)"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict "$app"
+          open "$app"
+          sleep 20
+          pgrep -fl "Contents/MacOS/"  | grep -F "$(basename "$app" .app)"
+          pkill -f "$(basename "$app")/Contents/MacOS/" || true
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "$(basename "$app" .app)" -srcfolder dmg -format UDZO -ov "out/b-kline-$version.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: out/*.dmg
+
   publish:
+    needs: mac
+    if: ${{ !cancelled() && needs.mac.result != 'failure' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        if: needs.mac.result == 'success'
+        with:
+          name: mac
       - name: 核對並發佈
         env:
           GH_TOKEN: ${{ github.token }}
@@ -22,6 +57,9 @@ jobs:
           tag="${BRANCH#upload/}"
           [[ "$tag" =~ ^(kline|relay)-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           sha256sum -c SHA256SUMS.txt
+          if [ "${{ needs.mac.result }}" = success ]; then
+            sha256sum b-kline-*.dmg >> SHA256SUMS.txt
+          fi
           title="$(head -n 1 NOTES.md | sed 's/^#* *//')"
           tail -n +2 NOTES.md > "$RUNNER_TEMP/notes.md"
           mapfile -t files < <(sed -E 's/^[0-9a-f]+ [ *]//' SHA256SUMS.txt)
