@@ -1,0 +1,34 @@
+# 推上 upload/<版本標籤> 分支（安裝檔、NOTES.md、SHA256SUMS.txt）就會發佈成一個版本，之後刪掉該分支。
+name: 發佈安裝檔
+
+on:
+  push:
+    branches: ["upload/**"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 核對並發佈
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          tag="${BRANCH#upload/}"
+          [[ "$tag" =~ ^(kline|relay)-v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha256sum -c SHA256SUMS.txt
+          title="$(head -n 1 NOTES.md | sed 's/^#* *//')"
+          tail -n +2 NOTES.md > "$RUNNER_TEMP/notes.md"
+          mapfile -t files < <(sed -E 's/^[0-9a-f]+ [ *]//' SHA256SUMS.txt)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
+            gh release upload "$tag" "${files[@]}" SHA256SUMS.txt --clobber
+          else
+            gh release create "$tag" "${files[@]}" SHA256SUMS.txt --target main --title "$title" --notes-file "$RUNNER_TEMP/notes.md"
+          fi
+          git push origin --delete "$BRANCH"
